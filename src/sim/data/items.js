@@ -27,6 +27,22 @@ export const ITEMS = {
     pickupWhileHolding: true,
   },
 
+  // Boom box: a held item that detonates a shockwave around the wielder.
+  boombox: {
+    id: 'boombox',
+    name: 'Boom Box',
+    glyph: '??',
+    kind: 'aoe',
+    size: 16,
+    weight: 0.12,
+    uses: 1,
+    radius: 130,
+    damage: 8,
+    kb: 1.6,
+    cooldown: 0,
+    pickupWhileHolding: false,
+  },
+
   // ref upd(): bat swing is `f.bat = 1`, `f.use = 6`, `f.cd = 22`
   bat: {
     id: 'bat',
@@ -106,12 +122,12 @@ export const ITEMS = {
     size: 12, // TUNED: the reference draws the bomb as a 10 px radius circle
     weight: 0.18, // ref step(): `r < .64 ? 'bomb'` -> 0.64 - 0.46
     uses: 1,
-    fuseTicks: 90, // ref: `t: 90`
+    fuseTicks: 60, // TUNED: shorter fuse for fast-paced play
     radius: 95, // ref: `Math.hypot(...) < 95` around the target's hurtbox centre
     damage: 12, // ref: `hit(v, 12, ...)`
     kb: 1.3, // ref: `hit(v, 12, ..., 1.3)`
-    throwSpeedX: 6, // ref: `vx: f.face * 6 + f.vx * .3`
-    throwSpeedY: 4, // ref: `vy: -4` with y down
+    throwSpeedX: 5, // TUNED: slightly shorter throw for control
+    throwSpeedY: 5, // TUNED: a touch more airtime to place it
     inheritVx: 0.3,
     offsetY: 30, // ref: `y: f.y - 30`
     cooldown: 20, // ref: `f.cd = 20`
@@ -146,11 +162,12 @@ export const ITEM_SPAWN = {
   maxOnFieldXl: 6,
   // ref step(): `r < .28 ? 'heal' : r < .46 ? 'bat' : r < .64 ? 'bomb' : r < .82 ? 'hammer' : 'gun'`
   weights: [
-    { kind: 'heal', chance: 0.28 },
-    { kind: 'bat', chance: 0.18 },
-    { kind: 'bomb', chance: 0.18 },
-    { kind: 'hammer', chance: 0.18 },
-    { kind: 'blaster', chance: 0.18 },
+    { kind: 'heal', chance: 0.24 },
+    { kind: 'bat', chance: 0.16 },
+    { kind: 'bomb', chance: 0.16 },
+    { kind: 'hammer', chance: 0.16 },
+    { kind: 'blaster', chance: 0.16 },
+    { kind: 'boombox', chance: 0.12 },
   ],
   // ref step(): `x: pp[0] + 20 + Math.random() * (pp[2] - 40)` over a random platform, and
   // `y: Math.max(S.bz[1] + 40, pp[1] - 300)` -> 300 above it, clamped under the top blast line.

@@ -27,6 +27,7 @@ export const C2S = Object.freeze({
   REMOVE_BOT: 'remove_bot',
   START_MATCH: 'start_match',
   REMATCH: 'rematch',
+  BACK_TO_LOBBY: 'back_to_lobby',
   INPUT: 'input',
   PING: 'ping',
   RESYNC: 'resync',

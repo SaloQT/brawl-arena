@@ -252,7 +252,7 @@ export class Room {
       maxPlayers: this.cfg.maxPlayers,
       occupancy: this.#occupancy(),
       canStart: this.mode === LOBBY && this.#occupancy() >= 2,
-      rules: { stocks: this.cfg.stocks, startHealth: this.cfg.startHealth },
+      rules: { stocks: this.gameMode === 'yoink' ? 999 : this.cfg.stocks, startHealth: this.cfg.startHealth, mode: this.gameMode },
       rematchVotes: [...this.rematchVotes],
       result: m ? m.result : null,
       tick: m ? m.state.tick : 0,
@@ -314,6 +314,13 @@ export class Room {
         this.broadcastRoomState();
         return null;
       }
+      case C2S.SET_MODE: {
+        if (this.mode !== LOBBY) return this.#wrongPhase();
+        if (player.id !== this.hostId) return { code: ERR.NOT_HOST, message: 'Only the host can change mode.' };
+        this.gameMode = msg.mode === 'yoink' ? 'yoink' : 'classic';
+        this.broadcastRoomState();
+        return null;
+      }
       case C2S.SET_READY: {
         if (this.mode !== LOBBY) return this.#wrongPhase();
         player.ready = !!msg.ready;
@@ -370,6 +377,19 @@ export class Room {
         }
         return null;
       }
+      case C2S.BACK_TO_LOBBY: {
+        if (this.mode !== OVER) return this.#wrongPhase();
+        if (player.id !== this.hostId) {
+          return { code: ERR.NOT_HOST, message: 'Only the room host can return to the lobby.' };
+        }
+        this.mode = LOBBY;
+        this.match = null;
+        this.lastMatchStart = null;
+        this.rematchVotes.clear();
+        for (const p of this.players.values()) { p.ready = false; p.slot = -1; p.eliminated = false; }
+        this.broadcastRoomState();
+        return null;
+      }
       case C2S.INPUT: {
         if (this.mode !== MATCH || !this.match) return null;
         if (player.slot < 0) return null;
@@ -397,6 +417,13 @@ export class Room {
   // ---------------------------------------------------------------- match
 
   startMatch() {
+    // Reset transient flags so rematch doesn't leave players stuck as spectators.
+    for (const p of this.players.values()) {
+      if (p.connected) {
+        p.spectator = false;
+        p.replacedByBot = false;
+      }
+    }
     const competitors = this.#competitors();
     const slotInfo = [];
     let slot = 0;
@@ -479,6 +506,10 @@ export class Room {
     this.lastMatchStart = start;
     for (const p of this.players.values()) if (p.conn) p.conn.sendRaw(encoded, 'control');
     this.broadcastRoomState();
+    // Give clients an immediate full snapshot so prediction/reconciliation is ready
+    // without waiting for the next periodic snapshot (important on rematch).
+    this.#broadcastSnapshot(true);
+    this.match.ticksSinceSnapshot = 0;
   }
 
   #makeBot(slot) {
@@ -495,6 +526,10 @@ export class Room {
     for (const f of frames) {
       if (f.seq <= m.ack[slot]) continue; // already applied; a duplicate after resync
       if (q.length && f.seq <= q[q.length - 1].seq) continue; // out-of-order or repeated
+      // Reject implausibly far-ahead seqs (stale in-flight inputs from before rematch
+      // can poison ack and make the server ignore all real inputs => rubber-banding).
+      const maxSeq = (q.length ? q[q.length - 1].seq : m.ack[slot]) + 120;
+      if (f.seq > maxSeq) continue;
       q.push(f);
     }
     while (q.length > this.cfg.maxPendingInputs) {

@@ -23,7 +23,7 @@ export const BOT_LEVELS = [
   { value: 3, label: 'Hard' },
 ];
 
-export const STOCK_OPTIONS = [1, 3, 5];
+export const STOCK_OPTIONS = [1, 2, 3, 5, 10];
 
 export function buildMatchCfg({ fighterId, stageId, botFighterIds, stocks, botLevel }) {
   const human = fighterId || defaultFighterId();
@@ -39,3 +39,4 @@ export function buildMatchCfg({ fighterId, stageId, botFighterIds, stocks, botLe
     rules: { stocks: stocks ?? 3 },
   };
 }
+

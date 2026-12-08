@@ -195,6 +195,22 @@ export function createCamera(stageData, settings = {}) {
     const bh = bounds.maxY - bounds.minY;
     let tx = (x1 + x2) / 2;
     let ty = (y1 + y2) / 2;
+
+    // Bias framing toward the local player so the user's fighter stays near centre.
+    let local = null;
+    if (points) {
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p && p.local && !p.dead && !p.eliminated) { local = p; break; }
+      }
+    }
+    if (local && n > 1) {
+      const lx = local.x + clamp((local.vx || 0) * cfg.lead, -cfg.maxLeadX, cfg.maxLeadX);
+      const ly = local.y + clamp((local.vy || 0) * cfg.lead, -cfg.maxLeadY, cfg.maxLeadY);
+      tx += (lx - tx) * 0.45;
+      ty += (ly - ty) * 0.45;
+    }
+
     tx = bw <= hw * 2 ? (bounds.minX + bounds.maxX) / 2 : clamp(tx, bounds.minX + hw, bounds.maxX - hw);
     ty = bh <= hh * 2 ? (bounds.minY + bounds.maxY) / 2 : clamp(ty, bounds.minY + hh, bounds.maxY - hh);
     if (Math.abs(z - targetZoom) / targetZoom > cfg.zoomHysteresis || snap) targetZoom = z;

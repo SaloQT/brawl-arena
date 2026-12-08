@@ -335,6 +335,34 @@ export function createHud(root, ctx = {}) {
       case 'fight_start':
         announce('FIGHT!', { kind: 'system', ttl: 1.4 });
         break;
+      case 'final2_start':
+        announce('FINAL 2!', { kind: 'system', sub: '60s sudden death timer', ttl: 2.0 });
+        break;
+      case 'final2_countdown':
+        if (event.n != null && event.n > 0) {
+          announce(String(event.n), { kind: 'system', ttl: 0.9 });
+          if (event.n <= 30 && typeof document !== 'undefined') {
+              let f = host.querySelector('.bui-final2-flash');
+              if (!f) {
+                f = document.createElement('div');
+                f.className = 'bui-final2-flash';
+                f.style.position = 'absolute';
+                f.style.inset = '0';
+                f.style.pointerEvents = 'none';
+                f.style.background = 'rgba(255,60,60,0.22)';
+                f.style.opacity = '0';
+                f.style.zIndex = '5';
+                host.style.position = host.style.position || 'relative';
+                host.appendChild(f);
+              }
+              f.style.transition = 'none';
+              f.style.opacity = '0.22';
+              // fade out over the second
+              setTimeout(() => { f.style.transition = 'opacity 850ms ease-out'; f.style.opacity = '0'; }, 30);
+            }
+
+        }
+        break;
       default:
         break;
     }
@@ -504,7 +532,18 @@ export function createHud(root, ctx = {}) {
     const placed = [];
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      if (!slot || slot.eliminated || num(slot.stocks, 0) <= 0) continue;
+      if (!slot) continue;
+      if (slot.eliminated || num(slot.stocks, 0) <= 0) {
+        const info = slotInfo(slot, i);
+        const head = headAnchor(view, slot, info.fighter, rect);
+        g.save();
+        g.font = 'bold 12px sans-serif';
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.textAlign = 'center';
+        g.fillText('OUT', head.sx, head.sy - 10);
+        g.restore();
+        continue;
+      }
       const info = slotInfo(slot, i);
       const head = headAnchor(view, slot, info.fighter, rect);
       if (head.sx < -60 || head.sx > vw + 60 || head.sy < -40 || head.sy > vh + 40) continue;
@@ -529,10 +568,38 @@ export function createHud(root, ctx = {}) {
       placed.push({ x, y, w: totalW });
       g.save();
       roundRect(g, x - 3, y - 3, totalW + 6, 26, 6);
-      g.fillStyle = UI.plateSoft;
+      if (slot.isLocal) {
+        const grad = g.createLinearGradient(x - 3, y - 3, x - 3 + totalW + 6, y - 3 + 26);
+        const t = 0.5 + 0.5 * Math.sin(view.tick * 0.09);
+        grad.addColorStop(0, `rgba(255, 224, 102, ${0.16 + 0.12 * t})`);
+        grad.addColorStop(1, `rgba(255, 224, 102, ${0.05 + 0.08 * (1 - t)})`);
+        g.fillStyle = grad;
+      } else {
+        g.fillStyle = UI.plateSoft;
+      }
       g.fill();
       drawMarker(g, x + 9, y + 9, 8, info.color, info.shape, info.label, { plate: false });
-      drawText(g, fitText(g, info.tag, 96, 11, 700), x + 21, y + 13, { size: 11, weight: 700, strokeWidth: 0 });
+      if (slot.hasTail) {
+        // Tail hangs off the back and glows to stand out.
+        g.save();
+        g.globalAlpha = 0.85;
+        g.strokeStyle = '#ffd43b';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.moveTo(x + 9, y + 9);
+        g.quadraticCurveTo(x - 6, y + 18, x - 12, y + 26);
+        g.stroke();
+        g.restore();
+        g.save();
+        g.globalAlpha = 0.25 + 0.15 * Math.sin(view.tick * 0.2);
+        g.strokeStyle = '#ffd43b';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(x + 9, y + 9, 16, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+      drawText(g, fitText(g, info.tag, 96, 11, 700), x + 21, y + 13, { size: 11, weight: 700, strokeWidth: 0, color: slot.isLocal ? '#ffe066' : UI.ink });
       // Mini health bar: length, quarter ticks and a hatch when low.
       const bw = totalW;
       g.fillStyle = 'rgba(255,255,255,0.18)';
@@ -547,9 +614,116 @@ export function createHud(root, ctx = {}) {
         }
       }
       g.fillStyle = 'rgba(8,10,22,0.85)';
+      // Respawn platform: a fading slab under a hovering (shielded) fighter.
+      if (slot.action === 'respawn' && (slot.actionTotal || 0) > 0) {
+        const feet = worldToScreen(rect, num(slot.x, 0), num(slot.y, 0), vw, vh);
+        const remain = (slot.actionTotal - (slot.actionTick || 0)) / Math.max(1, slot.actionTotal || 1);
+        g.save();
+        g.globalAlpha = 0.35 + 0.45 * remain;
+        g.fillStyle = 'rgba(180,200,255,0.5)';
+        g.fillRect(feet.sx - 26, feet.sy - 6, 52, 8);
+        g.strokeStyle = 'rgba(255,255,255,0.8)';
+        g.lineWidth = 1;
+        g.strokeRect(feet.sx - 26, feet.sy - 6, 52, 8);
+        g.restore();
+      }
+      // Respawn timer above a hovering fighter.
+      if (slot.action === 'respawn' && (slot.actionTotal || 0) > 0) {
+        const remain = Math.max(0, (slot.actionTotal || 0) - (slot.actionTick || 0));
+        g.save();
+        g.font = 'bold 11px sans-serif';
+        g.fillStyle = '#ffffff';
+        g.textAlign = 'center';
+        g.fillText(Math.ceil(remain / 60) + 's', x + 9, y - 20);
+        g.restore();
+      }
+      // Recovery hint: show JUMP when an air jump is still available.
+      if (slot.isLocal && !slot.onGround && (slot.jumpsLeft || 0) > 0) {
+        g.save();
+        g.font = 'bold 10px sans-serif';
+        g.fillStyle = '#ffe066';
+        g.textAlign = 'center';
+        g.fillText('JUMP', x + 9, y - 26);
+        g.restore();
+      }
+      // Persistent self-indicator arrow above the local fighter.
+      if (slot.isLocal) {
+        g.save();
+        g.fillStyle = info.color;
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(x + 9, y - 6);
+        g.lineTo(x + 4, y - 14);
+        g.lineTo(x + 14, y - 14);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.restore();
+      }
+      // Input-buffer cue: show queued jump/attack near the feet.
+      if (slot.isLocal && ((slot.jumpBufferTicks || 0) > 0 || (slot.attackBufferTicks || 0) > 0)) {
+        const feet = worldToScreen(rect, num(slot.x, 0), num(slot.y, 0), vw, vh);
+        g.save();
+        g.font = 'bold 10px sans-serif';
+        g.fillStyle = '#ffffff';
+        g.textAlign = 'center';
+        g.fillText((slot.jumpBufferTicks || 0) > 0 ? 'J' : 'A', feet.sx, feet.sy - 12);
+        g.restore();
+      }
       for (let q = 1; q < 4; q++) g.fillRect(x + (bw * q) / 4 - 0.5, y + 18, 1, 4);
+      // Invulnerable blink ring after dropping from respawn.
+      if (slot.invuln && slot.action !== 'respawn') {
+        const ip = 0.5 + 0.5 * Math.sin(view.tick * 0.25 + (slot.slot || 0));
+        g.save();
+        g.globalAlpha = 0.45;
+        g.strokeStyle = info.color;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(x + 9, y + 9, 12 + ip * 4, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+      // Flash the local player's tag plate at match start to draw the eye.
+      if (slot.isLocal && view.phase === 'fight' && view.tick < 300) {
+        g.save();
+        g.globalAlpha = 0.35 + 0.35 * Math.sin(view.tick * 0.35);
+        g.strokeStyle = info.color;
+        g.lineWidth = 2;
+        roundRect(g, x - 4, y - 4, totalW + 8, 28, 7);
+        g.stroke();
+        g.restore();
+      }
+      if (slot.isLocal && view.phase === 'fight' && view.tick < 300) {
+        const pulse = 0.5 + 0.5 * Math.sin(view.tick * 0.2);
+        g.save();
+        g.globalAlpha = 0.75 - pulse * 0.25;
+        g.strokeStyle = info.color;
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(x + 9, y + 9, 14 + pulse * 5, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
       g.restore();
     }
+    // Loose tails on the ground.
+    if (view && view.mode === 'yoink' && view.yoinkTails) {
+      for (const t of view.yoinkTails) {
+        if (t.holder !== -1) continue;
+        const c = worldToScreen(rect, num(t.x, 0), num(t.y, 0), vw, vh);
+        g.save();
+        g.fillStyle = '#ffd43b';
+        g.beginPath();
+        g.arc(c.sx, c.sy, 8, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.5;
+        g.stroke();
+        g.restore();
+      }
+    }
+
   }
 
   function drawIndicators(view, slots, rect, avoid) {
@@ -1001,6 +1175,17 @@ export function createHud(root, ctx = {}) {
 
     drawPractice(view, slots, rect, layout);
     drawWorldMarkers(view, slots, rect);
+    if (view && view.mode === 'yoink') {
+      const r = view.yoinkScores ? view.yoinkScores.red : 0;
+      const b = view.yoinkScores ? view.yoinkScores.blue : 0;
+      const t = Math.ceil((view.yoinkTimer || 0) / 60);
+      g.save();
+      g.font = 'bold 16px sans-serif';
+      g.fillStyle = '#ffffff';
+      g.textAlign = 'center';
+      g.fillText(`YOINK!  RED ${Math.floor(r)}/${500} - ${Math.floor(b)}/${500} BLUE   ${t}s`, vw / 2, 28);
+      g.restore();
+    }
     drawIndicators(view, slots, rect, avoid);
     drawPanels(view, slots, opts.hudScale);
     if (mini) drawMinimap(view, slots, stageData, rect, mini);

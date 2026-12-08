@@ -13,6 +13,7 @@ import { menuKeys, muteKeys, readBindings, rematchKeys } from './bindings.js';
 import { focusFirst, moveFocus, startPadNav } from './nav.js';
 import { createLobby } from './screens/lobby.js';
 import { createFighterSelect } from './screens/fighter-select.js';
+import { createModeSelect } from './screens/mode-select.js';
 import { createStageSelect } from './screens/stage-select.js';
 import { createSettingsScreen } from './screens/settings.js';
 import { createPause } from './screens/pause.js';
@@ -20,6 +21,7 @@ import { createResults } from './screens/results.js';
 
 const SCREENS = {
   lobby: createLobby,
+  'mode-select': createModeSelect,
   'fighter-select': createFighterSelect,
   'stage-select': createStageSelect,
   settings: createSettingsScreen,

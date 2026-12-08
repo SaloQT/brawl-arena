@@ -211,7 +211,22 @@ export async function createApp(dom) {
     assets.warm(scene.scene, scene.camera);
   }
 
-  if (net && net.on) net.on('match_start', (msg) => startOnline(msg));
+  if (net && net.on) {
+    net.on('match_start', (msg) => startOnline(msg));
+    const resetToLobby = () => {
+      if (active === online) {
+        try { active.teardown(); } catch {}
+        active = null;
+      }
+      loop.setPaused(false);
+      syncShadowMap();
+      syncConnection();
+      showLobbyBackdrop();
+      ui.show('lobby');
+    };
+    net.on('session_reset', resetToLobby);
+    net.on('reconnect_failed', resetToLobby);
+  }
 
   function pause() {
     if (!active) return;
@@ -239,7 +254,7 @@ export async function createApp(dom) {
     loop.setPaused(false);
     syncShadowMap();
     syncConnection();
-    if (wasOnline && net && net.leaveRoom) { try { net.leaveRoom(); } catch { /* room already gone */ } }
+    if (wasOnline && net && net.leaveRoom && !(d && d.keepRoom)) { try { net.leaveRoom(); } catch { /* room already gone */ } }
     showLobbyBackdrop();
     if (d && d.to && d.to !== 'lobby') ui.show(d.to, d);
     else ui.show('lobby');
@@ -340,6 +355,11 @@ export async function createApp(dom) {
   showLobbyBackdrop();
   assets.warm(scene.scene, scene.camera);
   ui.show('lobby');
+  try {
+    const params = new URLSearchParams(location.search);
+    const code = params.get('room');
+    if (code && net && typeof net.joinRoom === 'function') net.joinRoom(code);
+  } catch { /* ignore */ }
   loop.start();
   progress('Ready', 1);
   if (bootEl) bootEl.dataset.state = 'ready';

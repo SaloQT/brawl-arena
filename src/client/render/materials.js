@@ -12,7 +12,7 @@ export const PLAYER_COLORS = [
 ];
 
 /** Luminance above which the bloom pass picks a pixel up (linear, pre-tone-map). */
-export const BLOOM_THRESHOLD = 1.25;
+export const BLOOM_THRESHOLD = 1.5;
 
 /** Default emissive intensity for accents; comfortably above BLOOM_THRESHOLD. */
 export const ACCENT_INTENSITY = 2.4;

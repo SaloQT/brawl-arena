@@ -45,6 +45,10 @@ export function createViewModel() {
       tick: state.tick,
       alpha,
       phase: state.phase,
+      mode: state.mode,
+      yoinkTimer: state.yoinkTimer,
+      yoinkScores: state.yoinkScores,
+      yoinkTails: state.yoinkTails,
       slots: [],
       projectiles: [],
       items: [],
@@ -70,6 +74,7 @@ export function createViewModel() {
         vy: s.vy,
         facing: s.facing,
         onGround: s.onGround,
+        jumpsLeft: s.jumpsLeft,
         action: s.action,
         actionTick: s.actionTick,
         actionTotal: s.actionTotal,
@@ -87,6 +92,8 @@ export function createViewModel() {
         respawnTicks: s.respawnTicks ?? 0,
         lastHitBy: s.lastHitBy ?? null,
         isLocal: s.slot === meta.localSlot,
+        team: s.team || null,
+        hasTail: (state.yoinkTails || []).some((t) => t.holder === s.slot),
       });
     }
 

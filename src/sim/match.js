@@ -22,6 +22,17 @@ import { NO_INPUT } from './input.js';
 
 const MAX_SLOTS = 8;
 
+// Yoink! tuning: first team to YOINK_TARGET points wins, a held tail scores
+// YOINK_POINTS_PER_TAIL per second, and the match ends at YOINK_TIME_TICKS even
+// if nobody reached the target (highest score wins, level scores draw).
+export const YOINK_TARGET = 500;
+export const YOINK_POINTS_PER_TAIL = 5;
+export const YOINK_TIME_TICKS = 5 * 60 * TICK_HZ; // 5 minutes
+const YOINK_TAIL_PICKUP_RADIUS = 24;
+// A thrown bomb ignores impact explosions for its first few ticks: point-blank
+// throws would otherwise detonate on the tick they leave the hand.
+const BOMB_IMPACT_GRACE_TICKS = 8;
+
 // Melee pairs are collected before any of them is applied. The scratch buffers are module
 // level and reused, so a tick allocates nothing; `step` is not reentrant.
 const HIT_CAP = 256;
@@ -60,7 +71,7 @@ function emit(state, type, payload) {
 /**
  * cfg: { seed:int, stageId, rules:{ stocks, startHealth }, slots:[{ fighterId, kind }] }
  */
-export function createMatch(cfg) {
+export function createMatch(cfg) { console.log("CREATEMATCH", cfg.rules && cfg.rules.mode);
   if (!cfg || typeof cfg !== 'object') throw new Error('createMatch: cfg is required');
   requireStage(cfg.stageId);
   const slotCfg = cfg.slots;
@@ -72,6 +83,7 @@ export function createMatch(cfg) {
     startHealth: cfg.rules && cfg.rules.startHealth !== undefined ? cfg.rules.startHealth : TUNING.startHealth,
   };
   const seed = (cfg.seed | 0) >>> 0;
+  const mode = (cfg.rules && cfg.rules.mode) || 'classic';
   const state = {
     tick: 0,
     seed,
@@ -81,6 +93,12 @@ export function createMatch(cfg) {
     phase: 'countdown',
     countdown: TUNING.countdownTicks,
     countdownShown: 0,
+    final2: -1,
+    final2Shown: 0,
+    mode,
+    yoinkTimer: mode === 'yoink' ? YOINK_TIME_TICKS : 0,
+    yoinkTails: [],
+    yoinkScores: { red: 0, blue: 0 },
     winner: null,
     draw: false,
     nextId: 1,
@@ -92,7 +110,19 @@ export function createMatch(cfg) {
     events: [],
   };
   const stage = STAGES[cfg.stageId];
-  for (let i = 0; i < slotCfg.length; i++) state.slots.push(createSlot(state, stage, i, slotCfg[i]));
+  for (let i = 0; i < slotCfg.length; i++) {
+    const slot = createSlot(state, stage, i, slotCfg[i]);
+    slot.team = mode === 'yoink' ? (i % 2 === 0 ? 'red' : 'blue') : null;
+    state.slots.push(slot);
+  }
+  if (mode === 'yoink') {
+    const n = slotCfg.length <= 3 ? 1 : slotCfg.length <= 5 ? 2 : 4;
+    const spawns = (stage.yoinkSpawns && stage.yoinkSpawns.length ? stage.yoinkSpawns : stage.spawns);
+    for (let t = 0; t < n; t++) {
+      const sp = spawns[t % spawns.length];
+      state.yoinkTails.push({ id: state.nextId++, x: sp.x, y: sp.y, holder: -1 });
+    }
+  }
   return state;
 }
 
@@ -140,6 +170,12 @@ function createSlot(state, stage, index, cfg) {
     attackBufferTicks: 0,
     cooldownTicks: 0,
     specialCooldownTicks: 0,
+    dashTicks: 0,
+    dashCooldown: 0,
+    dashDir: 0,
+    tapDir: 0,
+    tapNeutralTicks: 0,
+    ledgeGrab: null, // { platformId, side, x, y, ticks }
     koPending: null,
     prevJump: false,
     prevAttack: false,
@@ -177,6 +213,8 @@ export function step(state, inputs) {
   updateItems(state, stage);
   resolveBoundaries(state, stage);
   resolveStocks(state, stage);
+  if (live && state.phase === 'fight' && state.mode === 'yoink') updateYoink(state, stage);
+  if (live && state.phase === 'fight') updateFinal2(state);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -186,12 +224,17 @@ export function step(state, inputs) {
 function updateSlot(state, stage, s, inp, live) {
   // Edges are read before anything can return early, so a press during hitstop or a respawn
   // is not silently dropped, and the held state is remembered for frames that omit edges.
+  // In Yoink! a tail holder may only jump and run: attack and special are suppressed, and
+  // the explicit press edges a latched caller sends are gated too, so a buffered press
+  // cannot fire an attack the moment after the tail is picked up.
+  const holdsTail = state.mode === 'yoink' && state.yoinkTails.some((t) => t.holder === s.slot);
   const jump = !!inp.jump;
-  const attack = !!inp.attack;
-  const special = !!inp.special;
+  const attack = !holdsTail && !!inp.attack;
+  const special = !holdsTail && !!inp.special;
+  if (holdsTail) { s.attackBufferTicks = 0; s.specialCooldownTicks = 0; }
   const jumpPressed = inp.jumpPressed === undefined ? (jump && !s.prevJump) : !!inp.jumpPressed;
-  const attackPressed = inp.attackPressed === undefined ? (attack && !s.prevAttack) : !!inp.attackPressed;
-  const specialPressed = inp.specialPressed === undefined ? (special && !s.prevSpecial) : !!inp.specialPressed;
+  const attackPressed = (inp.attackPressed === undefined ? (attack && !s.prevAttack) : !!inp.attackPressed) && !holdsTail;
+  const specialPressed = (inp.specialPressed === undefined ? (special && !s.prevSpecial) : !!inp.specialPressed) && !holdsTail;
   s.prevJump = jump;
   s.prevAttack = attack;
   s.prevSpecial = special;
@@ -209,6 +252,18 @@ function updateSlot(state, stage, s, inp, live) {
   }
   if (s.invulnTicks > 0) s.invulnTicks -= 1;
 
+  // Respawn hover: hold the fighter shielded above the spawn point for a few seconds before gravity takes over.
+  if (s.action === 'respawn' && s.actionTotal > 0) {
+    s.vx = 0;
+    s.vy = 0;
+    advanceAction(s);
+    if (s.actionTotal === 0) {
+      s.action = 'fall';
+      s.onGround = false;
+    }
+    return;
+  }
+
   // Buffers are set on the press tick and count down on later ticks; a frozen slot keeps
   // whatever it had, so hitstop never eats a buffered input.
   const frozen = s.hitstopTicks > 0;
@@ -224,6 +279,30 @@ function updateSlot(state, stage, s, inp, live) {
   if (s.cooldownTicks > 0) s.cooldownTicks -= 1;
   if (s.specialCooldownTicks > 0) s.specialCooldownTicks -= 1;
   if (s.dropTicks > 0) s.dropTicks -= 1;
+  if (s.dashCooldown > 0) s.dashCooldown -= 1;
+  if (s.dashTicks > 0) {
+    s.dashTicks -= 1;
+    if (s.dashTicks === 0) s.dashDir = 0;
+  }
+  // double-tap dash
+  if (dir === 0) {
+    if (s.tapDir !== 0 && s.tapNeutralTicks === -1) s.tapNeutralTicks = 1;
+    else if (s.tapNeutralTicks > 0) s.tapNeutralTicks = Math.min(s.tapNeutralTicks + 1, TUNING.dashTapWindow + 2);
+  } else if (dir !== 0) {
+    if (s.tapNeutralTicks > 0 && s.tapNeutralTicks <= TUNING.dashTapWindow && dir === s.tapDir && s.dashCooldown === 0 && s.dashTicks === 0 && !locked(s) && live) {
+      s.dashTicks = TUNING.dashTicks;
+      s.dashCooldown = TUNING.dashCooldown;
+      s.dashDir = dir;
+      s.facing = dir;
+      s.vx = dir * TUNING.dashSpeed;
+      s.tapDir = 0;
+      s.tapNeutralTicks = 0;
+      emit(state, 'dash', { slot: s.slot, dir });
+    } else if (s.tapNeutralTicks !== -1 || dir !== s.tapDir) {
+      s.tapDir = dir;
+      s.tapNeutralTicks = -1;
+    }
+  }
 
   const f = FIGHTERS[s.fighterId];
   const st = f.stats;
@@ -244,15 +323,27 @@ function updateSlot(state, stage, s, inp, live) {
   // ---- special: hold to charge, release to fire ----
   let chargeScale = 1;
   if (s.action === 'special_charge') {
-    const ch = f.moves.special.charge;
-    if (s.chargeTicks < ch.maxTicks) {
-      s.chargeTicks += 1;
-      if (s.chargeTicks === ch.readyTick) emit(state, 'charge_ready', { slot: s.slot });
+    if (holdsTail) {
+      // A tail picked up mid-charge fizzles the charge instead of firing it:
+      // a holder never releases an attack.
+      s.chargeTicks = 0;
+      s.charge01 = 0;
+      s.action = 'fall';
+      s.actionTick = 0;
+      s.actionTotal = 0;
+      s.actionStage = null;
+      s.move = null;
+    } else {
+      const ch = f.moves.special.charge;
+      if (s.chargeTicks < ch.maxTicks) {
+        s.chargeTicks += 1;
+        if (s.chargeTicks === ch.readyTick) emit(state, 'charge_ready', { slot: s.slot });
+      }
+      s.actionTick = s.chargeTicks - 1;
+      s.charge01 = s.chargeTicks / ch.maxTicks;
+      chargeScale = st.chargeMoveScale;
+      if (!special) releaseSpecial(state, s, f);
     }
-    s.actionTick = s.chargeTicks - 1;
-    s.charge01 = s.chargeTicks / ch.maxTicks;
-    chargeScale = st.chargeMoveScale;
-    if (!special) releaseSpecial(state, s, f);
   } else if ((special || specialPressed) && !locked(s) && s.specialCooldownTicks === 0) {
     startCharge(state, s, f);
     chargeScale = st.chargeMoveScale;
@@ -293,7 +384,7 @@ function updateSlot(state, stage, s, inp, live) {
   // ---- attacks ----
   if (s.heldItem === 'blaster') {
     if (attack && s.cooldownTicks === 0) fireBlaster(state, s, f);
-  } else if (!locked(s) && s.attackBufferTicks > 0 && s.cooldownTicks === 0) {
+  } else if (!holdsTail && !locked(s) && s.attackBufferTicks > 0 && s.cooldownTicks === 0) {
     startAttack(state, s, f, aimUp, aimDown);
   }
 
@@ -309,7 +400,7 @@ function updateSlot(state, stage, s, inp, live) {
     if (s.onGround && !jumped) {
       if (!downAttackHolds(s, f)) {
         const p = groundPlatform(stage, s);
-        if (p && p.oneWay) s.dropTicks = TUNING.dropThroughTicks;
+        if (p && p.oneWay && p.canDrop !== false) s.dropTicks = TUNING.dropThroughTicks;
       }
     } else if (s.vy < 0) {
       fastFall = true;
@@ -440,6 +531,10 @@ function releaseSpecial(state, s, f) {
 function startAttack(state, s, f, aimUp, aimDown) {
   const aim = aimUp ? 'u' : aimDown ? 'd' : 'f';
   const moveId = aim === 'u' ? 'up' : aim === 'd' ? 'down' : 'forward';
+  if (s.heldItem === 'boombox') {
+    boomboxBlast(state, s);
+    return;
+  }
   if (s.heldItem === 'bomb') {
     throwBomb(state, s);
     return;
@@ -509,8 +604,8 @@ function throwBomb(state, s) {
     owner: s.slot,
     x: s.x,
     y: s.y + b.offsetY,
-    vx: s.facing * b.throwSpeedX + s.vx * b.inheritVx,
-    vy: b.throwSpeedY,
+    vx: (s.aim === 'u' ? s.facing * b.throwSpeedX * 0.4 : s.facing * b.throwSpeedX) + s.vx * b.inheritVx,
+    vy: s.aim === 'u' ? b.throwSpeedY + 4 : (s.aim === 'd' ? -b.throwSpeedY : b.throwSpeedY),
     state: 'fuse',
     fuseTicks: b.fuseTicks,
     ammo: 0,
@@ -560,14 +655,20 @@ function groundPlatform(stage, s) {
  */
 function moveBody(stage, s, f, dir, fastFall, swingLock, chargeScale) {
   const st = f.stats;
-  if (dir !== 0 && !swingLock) {
-    s.vx += dir * (s.onGround ? st.runAccel : st.airAccel) * chargeScale;
-    s.facing = dir;
+  const dashing = s.dashTicks > 0 && s.dashDir !== 0;
+  if (dashing) {
+    s.vx = s.dashDir * TUNING.dashSpeed;
+    s.facing = s.dashDir;
+  } else {
+    if (dir !== 0 && !swingLock) {
+      s.vx += dir * (s.onGround ? st.runAccel : st.airAccel) * chargeScale;
+      s.facing = dir;
+    }
+    s.vx *= s.onGround ? st.groundFriction : st.airFriction;
+    const maxSpeed = s.onGround ? st.maxRun : st.airMaxSpeed;
+    if (s.vx > maxSpeed) s.vx = maxSpeed;
+    else if (s.vx < -maxSpeed) s.vx = -maxSpeed;
   }
-  s.vx *= s.onGround ? st.groundFriction : st.airFriction;
-  const maxSpeed = s.onGround ? st.maxRun : st.airMaxSpeed;
-  if (s.vx > maxSpeed) s.vx = maxSpeed;
-  else if (s.vx < -maxSpeed) s.vx = -maxSpeed;
 
   if (fastFall && s.vy < 0) s.vy -= st.fastFallAccel;
   s.vy -= st.gravity;
@@ -624,6 +725,15 @@ function moveBody(stage, s, f, dir, fastFall, swingLock, chargeScale) {
 
 /** Apply the result of `moveBody` to the grounded state. Returns true on a walk-off. */
 function settleGround(state, stage, s, st, landed, wasGround, jumped) {
+  if (landed !== null && landed.bounce) {
+    s.onGround = false;
+    s.groundId = null;
+    s.vy = TUNING.bounceVel;
+    s.jumpsLeft = st.maxJumps;
+    s.lateJumpTicks = 0;
+    emit(state, 'bounce', { slot: s.slot, x: s.x, y: s.y });
+    return false;
+  }
   if (landed !== null) {
     s.onGround = true;
     s.groundId = landed.id;
@@ -857,21 +967,47 @@ function updateItems(state, stage) {
         it.vy = 0;
         it.vx *= def.groundFriction;
       }
+      // Explode on impact with an enemy fighter for fast-paced play. The first ticks
+      // after the throw are a grace window: without it a point-blank throw detonates
+      // on the tick the bomb leaves the hand, before it has travelled anywhere.
+      const moving = Math.abs(it.vy || 0) > 0.5;
+      const sinceThrow = def.fuseTicks - it.fuseTicks;
+      let impacted = false;
+      if (moving && sinceThrow >= BOMB_IMPACT_GRACE_TICKS) {
+        for (let j = 0; j < slots.length; j++) {
+          const t = slots[j];
+          if (t.eliminated || t.slot === it.owner) continue;
+          const tb = FIGHTERS[t.fighterId].body;
+          const dx = t.x + tb.cx - it.x;
+          const dy = t.y + tb.cy - it.y;
+          if (Math.hypot(dx, dy) < 30) { impacted = true; break; }
+        }
+      }
+      if (impacted) { explode(state, it); continue; }
       it.fuseTicks -= 1;
       if (it.fuseTicks > 0) list[w++] = it;
       else explode(state, it);
       continue;
     }
 
-    it.vy -= ITEM_SPAWN.gravity;
-    if (it.vy < -ITEM_SPAWN.maxFallSpeed) it.vy = -ITEM_SPAWN.maxFallSpeed;
-    const py = it.y;
-    it.y += it.vy;
-    const p = landingPlatform(stage, it.x, py, it.y);
-    if (p !== null) {
-      it.y = p.y + p.h + def.size;
+    // A dropped item falls until it lands, then snaps to rest on the platform and
+    // stays exactly where it is: no residual velocity, no re-falling, no jitter.
+    // Only a still-falling item integrates; a resting item is left untouched.
+    if (it.state !== 'rest') {
+      it.vy -= ITEM_SPAWN.gravity;
+      if (it.vy < -ITEM_SPAWN.maxFallSpeed) it.vy = -ITEM_SPAWN.maxFallSpeed;
+      const py = it.y;
+      it.y += it.vy;
+      const p = landingPlatform(stage, it.x, py, it.y);
+      if (p !== null) {
+        it.y = p.y + p.h + def.size;
+        it.vx = 0;
+        it.vy = 0;
+        it.state = 'rest';
+      }
+    } else {
+      it.vx = 0;
       it.vy = 0;
-      it.state = 'rest';
     }
     it.age += 1;
     if (it.age > ITEM_SPAWN.lifetimeTicks || it.y < stage.blast.bottom) continue;
@@ -942,9 +1078,53 @@ function pickup(state, s, it, def) {
     emit(state, 'pickup', { slot: s.slot, itemId: it.id, kind: it.kind, amount: s.health - before, ammo: 0 });
     return;
   }
+  if (it.kind === 'shield') {
+    const before = s.health;
+    s.health += def.overheal;
+    const cap = state.rules.startHealth + 4 * def.overheal;
+    if (s.health > cap) s.health = cap;
+    emit(state, 'pickup', { slot: s.slot, itemId: it.id, kind: it.kind, amount: s.health - before, ammo: 0 });
+    return;
+  }
   s.heldItem = it.kind;
   s.itemAmmo = itemUses(it.kind);
   emit(state, 'pickup', { slot: s.slot, itemId: it.id, kind: it.kind, amount: 0, ammo: s.itemAmmo });
+}
+
+function boomboxBlast(state, s) {
+  const b = ITEMS.boombox;
+  const cx = s.x;
+  const cy = s.y + 24;
+  for (let i = 0; i < state.slots.length; i++) {
+    const t = state.slots[i];
+    if (t.slot === s.slot || t.eliminated || t.respawnTicks > 0 || t.koPending !== null) continue;
+    const tb = FIGHTERS[t.fighterId].body;
+    const dx = t.x + tb.cx - cx;
+    const dy = t.y + tb.cy - cy;
+    if (Math.hypot(dx, dy) > b.radius) continue;
+    hit.attacker = s.slot;
+    hit.damage = b.damage;
+    hit.baseKb = TUNING.kbBase;
+    hit.kbScale = TUNING.kbPctScale;
+    hit.hitstun = 1.2;
+    hit.hitstunMax = 30;
+    hit.hitstop = 4;
+    hit.hitstopBonus = 0;
+    hit.kbMult = b.kb;
+    hit.heavy = true;
+    hit.angle = 60;
+    hit.dirX = dx === 0 && dy === 0 ? 0 : dx / Math.max(1, Math.hypot(dx, dy));
+    hit.dirY = dy === 0 ? 1 : dy / Math.max(1, Math.hypot(dx, dy));
+    hit.source = 'explosion';
+    hit.x = t.x + tb.cx;
+    hit.y = t.y + tb.cy;
+    applyHit(state, t);
+  }
+  emit(state, 'item_use', { slot: s.slot, kind: 'boombox' });
+  emit(state, 'explosion', { itemId: -1, owner: s.slot, x: cx, y: cy, radius: b.radius });
+  s.heldItem = null;
+  s.itemAmmo = 0;
+  emit(state, 'item_break', { slot: s.slot, kind: 'boombox', reason: 'used' });
 }
 
 function explode(state, bomb) {
@@ -995,6 +1175,123 @@ function resolveBoundaries(state, stage) {
   }
 }
 
+function updateYoink(state, stage) {
+  if (state.yoinkTimer > 0) state.yoinkTimer -= 1;
+
+  // Pick up loose tails on contact.
+  for (const tail of state.yoinkTails) {
+    if (tail.holder !== -1) continue;
+    for (let i = 0; i < state.slots.length; i++) {
+      const sl = state.slots[i];
+      if (sl.eliminated || sl.respawnTicks > 0 || sl.koPending !== null) continue;
+      if (Math.hypot(sl.x - tail.x, (sl.y + 24) - tail.y) < 24) {
+        tail.holder = sl.slot;
+        break;
+      }
+    }
+  }
+
+  // Score: each held tail ticks for its team.
+  const perTick = YOINK_POINTS_PER_TAIL / TICK_HZ;
+  for (const tail of state.yoinkTails) {
+    if (tail.holder === -1) continue;
+    const sl = state.slots.find((x) => x.slot === tail.holder);
+    if (!sl || sl.eliminated) { tail.holder = -1; continue; }
+    const team = sl.team;
+    if (team === 'red') state.yoinkScores.red += perTick;
+    else if (team === 'blue') state.yoinkScores.blue += perTick;
+  }
+
+  // Move held tails to holders.
+  for (const tail of state.yoinkTails) {
+    if (tail.holder === -1) continue;
+    const sl = state.slots.find((x) => x.slot === tail.holder);
+    if (sl) { tail.x = sl.x; tail.y = sl.y + 10; }
+  }
+
+  const win = state.yoinkScores.red >= YOINK_TARGET || state.yoinkScores.blue >= YOINK_TARGET || state.yoinkTimer <= 0;
+  if (win) {
+    state.phase = 'over';
+    const redWins = state.yoinkScores.red >= state.yoinkScores.blue;
+    const team = redWins ? 'red' : 'blue';
+    state.winner = state.slots.find((x) => x.team === team)?.slot ?? null;
+    state.draw = state.yoinkScores.red === state.yoinkScores.blue;
+    emit(state, 'match_end', { winner: state.winner, draw: state.draw, team: state.draw ? null : team });
+  }
+}
+
+function updateFinal2(state) {
+  let alive = 0;
+  for (let i = 0; i < state.slots.length; i++) if (!state.slots[i].eliminated) alive++;
+  if (state.final2 < 0) {
+    if (alive === 2 && state.slots.length > 2) {
+      state.final2 = TUNING.final2Ticks;
+      state.final2Shown = Math.ceil(state.final2 / TICK_HZ);
+      emit(state, 'final2_start', { ticks: state.final2 });
+    }
+    return;
+  }
+  if (alive <= 1) return; // resolveStocks handles winner
+  state.final2 -= 1;
+  const n = Math.max(0, Math.ceil(state.final2 / TICK_HZ));
+  if (n !== state.final2Shown) {
+    state.final2Shown = n;
+    emit(state, 'final2_countdown', { n });
+  }
+  if (state.final2 <= 0) {
+    state.final2 = 0;
+    // Winner: more stocks, then more health, then lower damage taken, else draw.
+    let best = null;
+    let tie = false;
+    for (let i = 0; i < state.slots.length; i++) {
+      const s = state.slots[i];
+      if (s.eliminated) continue;
+      if (!best) { best = s; continue; }
+      if (s.stocks !== best.stocks) {
+        if (s.stocks > best.stocks) { best = s; tie = false; }
+      } else if (s.health !== best.health) {
+        if (s.health > best.health) { best = s; tie = false; }
+      } else if (s.damageTaken !== best.damageTaken) {
+        if (s.damageTaken < best.damageTaken) { best = s; tie = false; }
+      } else {
+        tie = true;
+      }
+    }
+    state.phase = 'over';
+    if (!best || tie) {
+      state.winner = null;
+      state.draw = true;
+      emit(state, 'match_end', { winner: null, draw: true, reason: 'timeout' });
+    } else {
+      state.winner = best.slot;
+      state.draw = false;
+      emit(state, 'match_end', { winner: best.slot, draw: false, reason: 'timeout' });
+    }
+  }
+}
+
+function tailDropPoint(stage, x, y) {
+  // Where a dropped tail lands: clamped into the stage, resting on the highest
+  // platform surface at or just below the KO point. A ring-out has no surface
+  // under it, so the tail respawns at a spawn point instead of being lost past
+  // the blast zone forever.
+  const b = stage.blast;
+  const cx = Math.max(b.left + 40, Math.min(b.right - 40, x));
+  let best = null;
+  const ps = stage.platforms;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    if (cx + 10 <= p.x || cx - 10 >= p.x + p.w) continue;
+    const top = p.y + p.h;
+    if (top > y + 30) continue; // only surfaces at or below the drop point
+    if (best === null || top > best) best = top;
+  }
+  if (best !== null) return { x: cx, y: best + 12 };
+  const spawns = stage.yoinkSpawns && stage.yoinkSpawns.length ? stage.yoinkSpawns : stage.spawns;
+  const sp = spawns[0];
+  return { x: sp.x, y: sp.y + 12 };
+}
+
 function resolveStocks(state, stage) {
   let any = false;
   for (let i = 0; i < state.slots.length; i++) {
@@ -1007,7 +1304,21 @@ function resolveStocks(state, stage) {
     if (s.koPending === null) continue;
     const cause = s.koPending;
     s.koPending = null;
-    s.stocks -= 1;
+    const yoink = state.mode === 'yoink';
+    if (yoink) {
+      // Unlimited stocks: a KO costs the held tails, never a life. The tails drop
+      // at a reachable point so the chase can continue.
+      for (const t of state.yoinkTails) {
+        if (t.holder === s.slot) {
+          const drop = tailDropPoint(stage, s.x, s.y);
+          t.holder = -1;
+          t.x = drop.x;
+          t.y = drop.y;
+        }
+      }
+    } else {
+      s.stocks -= 1;
+    }
     const speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
     emit(state, 'ko', {
       slot: s.slot,
@@ -1017,7 +1328,7 @@ function resolveStocks(state, stage) {
       dirX: speed > 0 ? s.vx / speed : 0,
       dirY: speed > 0 ? s.vy / speed : 0,
     });
-    emit(state, 'stock_lost', { slot: s.slot, stocks: s.stocks < 0 ? 0 : s.stocks });
+    if (!yoink) emit(state, 'stock_lost', { slot: s.slot, stocks: s.stocks < 0 ? 0 : s.stocks });
     if (s.heldItem !== null) {
       emit(state, 'item_break', { slot: s.slot, kind: s.heldItem, reason: 'ko' });
       s.heldItem = null;
@@ -1041,7 +1352,13 @@ function resolveStocks(state, stage) {
     s.lateJumpTicks = 0;
     s.jumpBufferTicks = 0;
     s.attackBufferTicks = 0;
-    if (s.stocks <= 0) {
+    s.dashTicks = 0;
+    s.dashCooldown = 0;
+    s.dashDir = 0;
+    s.tapDir = 0;
+    s.tapNeutralTicks = 0;
+    s.ledgeGrab = null;
+    if (!yoink && s.stocks <= 0) {
       s.stocks = 0;
       s.eliminated = true;
       s.spectator = true;
@@ -1088,17 +1405,20 @@ function respawn(state, stage, s) {
   s.facing = spawn.x < (stage.blast.left + stage.blast.right) / 2 ? 1 : -1;
   s.health = state.rules.startHealth;
   s.invulnTicks = TUNING.respawnInvulnTicks;
+  s.action = 'respawn';
+  s.actionTick = 0;
+  s.actionTotal = TUNING.respawnHoverTicks;
   s.jumpsLeft = f.stats.maxJumps;
   s.lateJumpTicks = 0;
   s.dropTicks = 0;
   s.jumpBufferTicks = 0;
   s.attackBufferTicks = 0;
-  s.action = 'fall';
-  s.actionTick = 0;
-  s.actionTotal = 0;
-  s.actionStage = null;
-  s.move = null;
-  s.attackKind = null;
+  s.dashTicks = 0;
+  s.dashCooldown = 0;
+  s.dashDir = 0;
+  s.tapDir = 0;
+  s.tapNeutralTicks = 0;
+  s.ledgeGrab = null;
   s.onGround = false;
   s.groundId = null;
   emit(state, 'respawn', { slot: s.slot, x: s.x, y: s.y });

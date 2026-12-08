@@ -11,6 +11,9 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/room': { target: serverTarget, ws: true, changeOrigin: true },
+      '/ip': { target: serverTarget, changeOrigin: true },
+      '/tunnel': { target: serverTarget, changeOrigin: true },
+      '/health': { target: serverTarget, changeOrigin: true },
     },
   },
   preview: { host: '127.0.0.1', port: 4173 },

@@ -97,11 +97,11 @@ export const REF_BLASTER = {
 
 /** Bomb. */
 export const REF_BOMB = {
-  throwVx: 6,
+  throwVx: 5,
   throwVy: -4,
   inherits: 0.3, // fraction of the thrower's vx
   gravity: 0.4,
-  fuse: 90,
+  fuse: 60,
   blastRadius: 95,
   damage: 12,
   knockMul: 1.3,

@@ -332,10 +332,10 @@ export function createKit(stageData, ctx) {
     const base = { vertexColors: true, fog: false, side: T.DoubleSide };
     if (kind === 'deco') m = new T.MeshBasicMaterial({ ...base, depthTest: false, depthWrite: false, ...opts });
     else if (kind === 'decoBlend') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: true, depthWrite: false, transparent: true, ...opts });
-    else if (kind === 'decoAdd') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: true, depthWrite: false, transparent: true, blending: T.AdditiveBlending, ...opts });
+    else if (kind === 'decoAdd') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: false, depthWrite: false, transparent: true, blending: T.AdditiveBlending, ...opts });
     else if (kind === 'arena') m = new T.MeshBasicMaterial({ ...base, depthTest: true, depthWrite: true, side: T.FrontSide, ...opts });
     else if (kind === 'arenaBlend') m = new T.MeshBasicMaterial({ ...base, depthTest: true, depthWrite: false, transparent: true, ...opts });
-    else if (kind === 'arenaAdd') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: true, depthWrite: false, transparent: true, blending: T.AdditiveBlending, ...opts });
+    else if (kind === 'arenaAdd') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: false, depthWrite: false, transparent: true, blending: T.AdditiveBlending, ...opts });
     else if (kind === 'fore') m = new T.MeshBasicMaterial({ ...base, depthTest: false, depthWrite: false, ...opts });
     else if (kind === 'foreBlend') m = new T.MeshBasicMaterial({ ...base, side: T.FrontSide, depthTest: false, depthWrite: false, transparent: true, ...opts });
     else throw new Error('stage material kind: ' + kind);
@@ -559,7 +559,7 @@ export function buildPlatforms(kit, look) {
       if (look.edgeGlow) {
         const gh = look.edgeGlowH ?? 12;
         glow.rect(x0, yT - eh - gh, x1, yT - eh, zF + 0.5, look.edge, {
-          flat: true, alphaGrad: { a0: 0, a1: look.edgeGlow, y0: yT - eh - gh, y1: yT - eh },
+          flat: true, alphaGrad: { a0: 0, a1: look.edgeGlow * 0.35, y0: yT - eh - gh, y1: yT - eh },
         });
       }
     }

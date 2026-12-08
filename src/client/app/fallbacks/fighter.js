@@ -119,6 +119,7 @@ export function buildFighter(fighterId, ctx) {
   let t = 0;
   let opts = {};
   let time = 0;
+  let facing = 1;
   let invuln = false;
   const cur = { lean: 0, y: 0, squash: 1, armF: 0.15, armB: -0.15, legF: 0, legB: 0, head: 0 };
   let first = true;
@@ -158,6 +159,9 @@ export function buildFighter(fighterId, ctx) {
     tilt.position.y = p.y;
     squash.scale.y = p.squash;
     squash.scale.x = 1 / Math.sqrt(p.squash);
+    // Mirror once at the root for a left-facing fighter (facing follows movement).
+    // This rig does not scale its root, so a plain ±1 is safe.
+    root.scale.x = facing;
     armF.rotation.z = p.armF;
     armB.rotation.z = p.armB;
     legF.rotation.z = p.legF;
@@ -176,6 +180,7 @@ export function buildFighter(fighterId, ctx) {
       t = tt;
       opts = options;
       invuln = !!options.invuln;
+      facing = (options.facing === undefined ? 1 : options.facing) < 0 ? -1 : 1;
       const held = options.heldItem || null;
       for (const [kind, list] of Object.entries(weapons)) {
         for (const m of list) m.visible = kind === held;

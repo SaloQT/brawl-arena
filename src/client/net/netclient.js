@@ -166,6 +166,7 @@ export function createNetClient(url, opts = {}) {
   // ------------------------------------------------------------- inbound
 
   function onWelcome(msg) {
+    const hadSession = !!(st.room || st.match);
     st.clientId = msg.clientId;
     st.token = msg.token;
     st.status = 'open';
@@ -175,6 +176,24 @@ export function createNetClient(url, opts = {}) {
       clock.reset();
       buffer.clear();
       awaitingFull = true;
+    } else if (hadSession) {
+      // Server lost our session (e.g. restart). Drop stale room/match state.
+      st.room = null;
+      st.roomCode = null;
+      st.match = null;
+      st.localSlot = -1;
+      st.spectator = false;
+      st.lastError = null;
+      predictor = null;
+      buffer.clear();
+      deduper.clear();
+      clock.reset();
+      awaitingFull = true;
+      acc = 0;
+      lastSampledSeq = 0;
+      poseStamps.clear();
+      emit('session_reset', msg);
+      emit('left', { code: null, reason: 'server_restart' });
     }
     emit('welcome', msg);
   }
@@ -470,6 +489,8 @@ export function createNetClient(url, opts = {}) {
   }
 
   async function createRoom(extra = {}) {
+    if (extra.name != null) opts.name = extra.name;
+    if (extra.fighterId != null) opts.fighterId = extra.fighterId;
     await connect();
     return request(C2S.CREATE_ROOM, {
       t: C2S.CREATE_ROOM,
@@ -479,6 +500,8 @@ export function createNetClient(url, opts = {}) {
   }
 
   async function joinRoom(code, extra = {}) {
+    if (extra.name != null) opts.name = extra.name;
+    if (extra.fighterId != null) opts.fighterId = extra.fighterId;
     await connect();
     return request(C2S.JOIN_ROOM, {
       t: C2S.JOIN_ROOM,
@@ -499,6 +522,10 @@ export function createNetClient(url, opts = {}) {
     return true;
   }
 
+  function backToLobby() {
+    return send({ t: C2S.BACK_TO_LOBBY });
+  }
+
   function setReady(ready = true) {
     return send({ t: C2S.SET_READY, ready: !!ready });
   }
@@ -509,6 +536,10 @@ export function createNetClient(url, opts = {}) {
 
   function setStage(stageId) {
     return send({ t: C2S.SET_STAGE, stageId });
+  }
+
+  function setMode(mode) {
+    return send({ t: C2S.SET_MODE, mode });
   }
 
   function addBot(fighterId) {
@@ -536,7 +567,7 @@ export function createNetClient(url, opts = {}) {
 
   /** Fixed-step the local simulation and send this frame's inputs. */
   function update(dtMs) {
-    if (!st.match || !predictor) return 0;
+    if (!st.match || !predictor || !predictor.ready) return 0;
     predictor.decay(dtMs);
     // A spectator predicts nothing and sends nothing.
     if (st.localSlot < 0) return 0;
@@ -603,11 +634,13 @@ export function createNetClient(url, opts = {}) {
           itemAmmo: auth.itemAmmo,
           invulnTicks: auth.invulnTicks,
           respawnTicks: auth.respawnTicks,
+          team: auth.team || null,
+          hasTail: (latest.s.yoinkTails || []).some((t) => t.holder === i),
           isLocal: true,
         };
       } else {
         const s = interpolateSlot(aSlots[i], bSlots ? bSlots[i] : null, alpha);
-        if (s) s.isLocal = false;
+        if (s) { s.isLocal = false; s.team = aSlots[i].team || null; s.hasTail = (latest.s.yoinkTails || []).some((t) => t.holder === aSlots[i].slot); }
         slots[i] = s;
       }
     }
@@ -616,6 +649,10 @@ export function createNetClient(url, opts = {}) {
       tick: renderTick,
       alpha,
       phase: latest.s.phase,
+      mode: latest.s.mode || 'classic',
+      yoinkTimer: latest.s.yoinkTimer,
+      yoinkScores: latest.s.yoinkScores,
+      yoinkTails: latest.s.yoinkTails,
       winner: latest.s.winner ?? null,
       slots,
       projectiles: interpolateList(a.s.projectiles, b ? b.s.projectiles : null, alpha),
@@ -751,9 +788,11 @@ export function createNetClient(url, opts = {}) {
     createRoom,
     joinRoom,
     leaveRoom,
+    backToLobby,
     setReady,
     setFighter,
     setStage,
+    setMode,
     addBot,
     removeBot,
     startMatch,

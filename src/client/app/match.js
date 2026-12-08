@@ -24,7 +24,7 @@ export function createOfflineMatch({ mods, ctx, settings, latch, audio, hud, ui,
   function configure(next = {}) {
     cfg.seed = (next.seed ?? cfg.seed) >>> 0;
     cfg.stageId = data.STAGES[next.stageId] ? next.stageId : stageIds[0];
-    cfg.rules = { stocks: next.rules?.stocks ?? 3, startHealth: next.rules?.startHealth ?? 100 };
+    cfg.rules = { stocks: next.rules?.stocks ?? 3, startHealth: next.rules?.startHealth ?? 100, mode: next.rules?.mode ?? cfg.rules?.mode ?? 'classic' };
     const slots = next.slots && next.slots.length ? next.slots : cfg.slots;
     cfg.slots = slots.map((s) => ({
       fighterId: data.FIGHTERS[s.fighterId] ? s.fighterId : fighterIds[0],
@@ -43,11 +43,25 @@ export function createOfflineMatch({ mods, ctx, settings, latch, audio, hud, ui,
       fighterId: s.fighterId,
       kind: s.kind,
       tag: s.kind === 'bot' ? 'CPU' + (i + 1) : (settings.profile && settings.profile.name) || 'YOU',
+      color: (cfg.rules && cfg.rules.mode === 'yoink')
+        ? (i === Math.max(0, cfg.slots.findIndex((x) => x.kind !== 'bot'))
+            ? (s.team === 'red' ? 0xff5a6e : 0x4e8bff)
+            : (s.team === 'red' ? 0xffa3ad : 0xa3c9ff))
+        : undefined,
     }));
     pres = createPresentation({ mods, ctx, settings, render, scene, audio, hud, ui, stageData, slotInfos, localSlot });
-    vm.setMeta({ tags: pres.tags, colors: pres.colors, localSlot });
+    let colors = pres.colors;
+    if (cfg.rules && cfg.rules.mode === 'yoink') {
+      colors = state.slots.map((sl, i) => {
+        const isLocal = i === localSlot;
+        if (sl.team === 'red') return isLocal ? 0xff5a6e : 0xffa3ad;
+        return isLocal ? 0x4e8bff : 0xa3c9ff;
+      });
+      pres.colors = colors;
+    }
+    vm.setMeta({ tags: pres.tags, colors, localSlot });
     vm.reset();
-    pres.onResults = () => { if (ui) ui.show('results', pres.results(state, { mode: 'offline' })); };
+    pres.onResults = () => { if (ui) ui.show('results', pres.results(state, { mode: cfg.rules.mode === 'yoink' ? 'yoink' : 'offline' })); };
     over = false;
     lastView = null;
     return pres;

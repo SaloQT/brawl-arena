@@ -1005,6 +1005,40 @@ export function createBot(slot, level = 5, seed = 1) {
     sense(state, me);
     const d = delayed();
 
+    // Yoink! mode: seek loose tails, run away while holding one.
+    if (state.mode === 'yoink') {
+      const tails = state.yoinkTails || [];
+      const myTail = tails.some((t) => t.holder === me.slot);
+      let targetX = me.x;
+      if (myTail) {
+        let best = 1e9, enemy = null;
+        for (const o of state.slots) {
+          if (o.slot === me.slot || o.eliminated) continue;
+          const dist = Math.hypot(o.x - me.x, o.y - me.y);
+          if (dist < best) { best = dist; enemy = o; }
+        }
+        if (enemy) targetX = me.x - (enemy.x - me.x);
+      } else {
+        let best = 1e9, tail = null;
+        for (const t of tails) {
+          if (t.holder !== -1) continue;
+          const dist = Math.hypot(t.x - me.x, t.y - me.y);
+          if (dist < best) { best = dist; tail = t; }
+        }
+        if (tail) targetX = tail.x;
+        else {
+          for (const t of tails) {
+            if (t.holder === -1) continue;
+            const holder = state.slots.find((sl) => sl.slot === t.holder);
+            if (holder && !holder.eliminated) { targetX = holder.x; break; }
+          }
+        }
+      }
+      const mx = targetX > me.x + 8 ? 1 : targetX < me.x - 8 ? -1 : 0;
+      const jump = me.onGround && Math.abs(targetX - me.x) > 40;
+      return emit(mx, 0, jump, false, false);
+    }
+
     if (jumpCd > 0) jumpCd--;
     if (atkCd > 0) atkCd--;
     if (spCd > 0) spCd--;

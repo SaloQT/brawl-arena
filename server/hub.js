@@ -2,6 +2,7 @@
 // loop and the per-connection outbound queue with its explicit slow-client policy.
 
 import http from 'node:http';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -254,7 +255,13 @@ export function createRoomServer(opts = {}) {
     serverStats.roomsDeleted++;
     for (const p of room.players.values()) {
       p.roomCode = null;
+      const wasConn = p.conn;
       p.conn = null;
+      // Drop stale disconnected sessions; keep connected sockets so they can rejoin.
+      if (!wasConn) {
+        if (p.token) sessions.delete(p.token);
+        players.delete(p.id);
+      }
     }
     emit('room_closed', room);
   }
@@ -431,7 +438,13 @@ export function createRoomServer(opts = {}) {
     if (player.conn !== conn) return; // superseded by a reconnect
     player.conn = null;
     const room = player.roomCode ? rooms.get(player.roomCode) : null;
-    if (!room) return;
+    if (!room) {
+      // No room to keep this player for; drop session to avoid unbounded growth.
+      player.roomCode = null;
+      if (player.token) sessions.delete(player.token);
+      players.delete(player.id);
+      return;
+    }
     room.markDisconnected(player.id);
     if (room.players.size === 0) deleteRoom(room);
   }
@@ -533,6 +546,21 @@ export function createRoomServer(opts = {}) {
     });
   }
 
+  let tunnelUrl = null;
+  let tunnelPromise = null;
+  async function startTunnel() {
+    if (tunnelUrl) return tunnelUrl;
+    if (tunnelPromise) return null;
+    tunnelPromise = (async () => {
+      try {
+        const localtunnel = (await import('localtunnel')).default;
+        const tunnel = await localtunnel({ port: cfg.port });
+        tunnelUrl = tunnel.url;
+        tunnel.on('close', () => { tunnelUrl = null; tunnelPromise = null; });
+      } catch { tunnelUrl = null; tunnelPromise = null; }
+    })();
+    return null;
+  }
   function onRequest(req, res) {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/health') {
@@ -541,6 +569,25 @@ export function createRoomServer(opts = {}) {
     }
     if (url.pathname === '/stats') {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(statsSnapshot()));
+      return;
+    }
+    if (url.pathname === '/ip') {
+      const nets = os.networkInterfaces();
+      const ips = [];
+      for (const name of Object.keys(nets)) for (const net of nets[name] || []) {
+        if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ lan: ips[0] || '127.0.0.1', all: ips }));
+      return;
+    }
+    if (url.pathname === '/tunnel') {
+      if (!tunnelUrl) startTunnel();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url: tunnelUrl, starting: !tunnelUrl }));
+      return;
+    }
+    if (url.pathname === '/tunnel') {
+      if (!tunnelUrl) { startTunnel(); }
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url: tunnelUrl, starting: !tunnelUrl }));
       return;
     }
     if (cfg.staticDir) {

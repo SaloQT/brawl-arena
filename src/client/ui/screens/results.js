@@ -3,6 +3,7 @@
 
 import { el, button } from '../dom.js';
 import { fighterById } from '../data.js';
+import { netCall, readNet } from '../net.js';
 
 export function createResults(app) {
   return {
@@ -30,7 +31,7 @@ export function createResults(app) {
         : spectating
           ? (leader ? `${leader.tag || `P${(leader.slot ?? 0) + 1}`} leads` : 'Match in progress')
           : winner
-            ? `${winner.tag || `P${(winner.slot ?? 0) + 1}`} wins`
+            ? (yoink ? `${data.winnerTeam || 'Team'} team wins` : `${winner.tag || `P${(winner.slot ?? 0) + 1}`} wins`)
             : 'Match over';
 
       const rows = ordered.map((s, i) => {
@@ -76,6 +77,15 @@ export function createResults(app) {
       actions.push(button(mode === 'online' ? 'Rematch (ask the room)' : 'Rematch', rematch, {
         variant: 'primary', size: 'xl', autofocus: true, disabled: !canRematch,
       }));
+      if (mode === 'online') {
+        const net = readNet(app.api);
+        if (net.isHost) {
+          actions.push(button('Back to lobby / change map', () => {
+            netCall(app, 'backToLobby', [], 'backToLobby');
+            app.emit('quit', { to: 'lobby', mode });
+          }, { size: 's' }));
+        }
+      }
       actions.push(button('Change fighter', () => {
         app.emit('quit', { to: 'fighter-select', mode });
         if (mode === 'offline') app.go('fighter-select', { mode });

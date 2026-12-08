@@ -9,8 +9,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BLOOM_THRESHOLD } from './materials.js';
 
-const BLOOM_STRENGTH = 0.55;
-const BLOOM_RADIUS = 0.5;
+const BLOOM_STRENGTH = 0.25;
+const BLOOM_RADIUS = 0.45;
 
 export function createPost(renderer, tier) {
   let composer = null;

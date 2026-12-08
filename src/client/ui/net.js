@@ -43,6 +43,7 @@ export function readNet(api, data) {
   out.error = src.error ?? room.error ?? null;
   out.ping = src.ping ?? src.latency ?? src.rttMs ?? null;
   out.stageId = room.stageId ?? src.stageId ?? null;
+  out.gameMode = room.gameMode ?? src.gameMode ?? null;
   // shell's bridge maps `players` with isLocal/isHost, so prefer the top-level list.
   const players = src.players || room.players || [];
   out.players = players.map((p, i) => ({

@@ -22,6 +22,8 @@ const ITEM_TINT = {
   hammer: 0x8d99ae,
   blaster: 0x4e8bff,
   bomb: 0x2b2d42,
+  boombox: 0x3a86ff,
+  shield: 0x9aa0a6,
 };
 
 const BOMB_FUSE = (ITEMS.bomb && ITEMS.bomb.fuseTicks) || 90;
@@ -64,21 +66,22 @@ export function createProps({ tintOverride = null } = {}) {
     // the surface rather than sinking into it.
     const vis = 1.25;
     const k = (s / 14) * vis;
-    // simcore keeps `state: 'fall'` on a pickup even after it lands, so "falling" is read
-    // from its velocity; only the thrown bomb carries a distinct state ('fuse').
+    // Only the thrown bomb carries a distinct state ('fuse'); a landed pickup rests
+    // (`state: 'rest'`, `vy` 0) and must sit exactly in place. "Falling" (and its drop
+    // column) is read from velocity but never applied to a resting item.
     const armed = it.state === 'fuse';
-    const falling = !armed && Math.abs(it.vy || 0) > 0.6;
-    const bob = falling || armed ? 0 : Math.sin(clock * 3 + (it.id || 0)) * 3;
+    const resting = it.state === 'rest';
+    const falling = !armed && !resting;
     const x = it.x;
-    const y = it.y + bob + (armed ? 0 : (vis - 1) * s * 0.5);
+    const y = it.y + (armed ? 0 : (vis - 1) * s * 0.5);
 
     if (falling) {
       // The reference's drop column, so a spawning item can be found before it lands.
-      rect(alphaLayer, x, y + 150, 8, 300, 0, c(0xffffff), 0.18);
+      rect(alphaLayer, x, y + 150, 8, 300, 0, c(ITEM_TINT[kind] || 0xffffff), 0.32);
     }
 
     // Soft halo so the pickup reads against any backdrop.
-    addLayer.immediate(x, y, s * 3.2, s * 3.2, 0, c(ITEM_TINT[kind] || 0xffffff)[0], col[1], col[2], 0.32, SHAPE.SOFT);
+    addLayer.immediate(x, y, s * 3.2, s * 3.2, 0, c(ITEM_TINT[kind] || 0xffffff)[0], col[1], col[2], 0.12, SHAPE.SOFT);
 
     if (kind === 'heal') {
       // A plus, not a disc with a plus inside: the cross has to be the silhouette.
@@ -99,19 +102,39 @@ export function createProps({ tintOverride = null } = {}) {
     } else if (kind === 'blaster') {
       // The blaster was the least distinct of the five in the single-tint capture, so the
       // silhouette is a clear gun: long barrel, deep grip, and a stock notch at the back.
-      rect(alphaLayer, x, y, 26 * k, 12 * k, 0, c(0x2b2f3d), 1);
-      rect(alphaLayer, x + 15 * k, y + 3 * k, 18 * k, 6 * k, 0, c(0x7df9ff), 1);
-      rect(alphaLayer, x - 4 * k, y - 9 * k, 8 * k, 12 * k, 0, c(0x1a1c26), 1);
-      rect(alphaLayer, x - 15 * k, y + 1 * k, 8 * k, 7 * k, 0, c(0x1a1c26), 1);
-      addLayer.immediate(x + 22 * k, y + 3 * k, 10 * k, 10 * k, 0, c(0x7df9ff)[0], col[1], col[2], 0.7, SHAPE.SOFT);
+      // Body / receiver.
+      rect(alphaLayer, x - 2 * k, y, 22 * k, 11 * k, 0, c(0x2b2f3d), 1);
+      // Barrel.
+      rect(alphaLayer, x + 16 * k, y + 2 * k, 18 * k, 5 * k, 0, c(0x1a1c26), 1);
+      // Muzzle glow.
+      addLayer.immediate(x + 26 * k, y + 2 * k, 8 * k, 8 * k, 0, c(0x7df9ff)[0], col[1], col[2], 0.55, SHAPE.SOFT);
+      addLayer.immediate(x + 26 * k, y + 2 * k, 4 * k, 4 * k, 0, c(0xffffff)[0], col[1], col[2], 0.9, SHAPE.HARD);
+      // Energy channel.
+      rect(alphaLayer, x + 10 * k, y + 2 * k, 12 * k, 3 * k, 0, c(0x7df9ff), 1);
+      // Grip.
+      rect(alphaLayer, x - 6 * k, y - 10 * k, 9 * k, 13 * k, 0, c(0x1a1c26), 1);
+      // Stock / butt.
+      rect(alphaLayer, x - 16 * k, y + 1 * k, 8 * k, 9 * k, 0, c(0x2b2f3d), 1);
+      // Sight.
+      rect(alphaLayer, x + 4 * k, y + 7 * k, 6 * k, 3 * k, 0, c(0x7df9ff), 0.8);
+
+    } else if (kind === 'boombox') {
+      // Boom box: a speaker cabinet with a grille.
+      rect(alphaLayer, x, y, 26 * k, 20 * k, 0, c(0x2b2d42), 1, SHAPE.HARD);
+      rect(alphaLayer, x, y - 2 * k, 22 * k, 4 * k, 0, c(0x1a1c26), 1, SHAPE.HARD);
+      rect(alphaLayer, x - 6 * k, y + 2 * k, 8 * k, 8 * k, 0, c(0x8d99ae), 1, SHAPE.HARD);
+      rect(alphaLayer, x + 6 * k, y + 2 * k, 8 * k, 8 * k, 0, c(0x8d99ae), 1, SHAPE.HARD);
+      rect(alphaLayer, x, y + 8 * k, 18 * k, 3 * k, 0, c(0x3a86ff), 0.8, SHAPE.HARD);
     } else {
       // Bomb: the fuse is the readable part. Its length follows the remaining fuse and the
       // tip blinks faster as it runs down, so a player can time the blast off the icon.
       const left = armed ? Math.max(0, Math.min(1, (it.fuseTicks || 0) / BOMB_FUSE)) : 1;
       const fuseLen = (armed ? 5 + 13 * left : 18) * k;
       const rate = armed ? 5 + (1 - left) * 22 : 4;
-      const blink = Math.floor(clock * rate) % 2 === 0;
-      rect(alphaLayer, x, y, 24 * k, 24 * k, 0, c(armed && blink ? 0xe33a3a : 0x2b2d42), 1, SHAPE.HARD);
+      // The tip only blinks on a live (armed, thrown) bomb; a resting bomb sits still.
+      const blink = armed && Math.floor(clock * rate) % 2 === 0;
+      rect(alphaLayer, x, y, 26 * k, 26 * k, 0, c(armed && blink ? 0xe33a3a : 0x1a1a1a), 1, SHAPE.HARD);
+      rect(alphaLayer, x, y - 2 * k, 16 * k, 6 * k, 0, c(0xff3b3b), 0.9, SHAPE.HARD);
       rect(alphaLayer, x - 4 * k, y + 5 * k, 8 * k, 8 * k, 0, c(0xffffff), 0.4, SHAPE.HARD);
       // fuse runs up and to the right from the top of the ball
       const fx0 = x + 5 * k;

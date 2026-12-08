@@ -30,7 +30,7 @@ export const STAGES = {
     size: 'compact',
     platforms: [
       // ref [230,400,500] ground body
-      { id: 'p0', x: 230, y: -520, w: 500, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 230, y: -520, w: 500, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [290,300,120]
       { id: 'p1', x: 290, y: -314, w: 120, h: 14, oneWay: true, main: false },
       // ref [550,300,120]
@@ -72,7 +72,7 @@ export const STAGES = {
     size: 'compact',
     platforms: [
       // ref [300,420,360] ground body
-      { id: 'p0', x: 300, y: -540, w: 360, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 300, y: -540, w: 360, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [130,320,120]
       { id: 'p1', x: 130, y: -334, w: 120, h: 14, oneWay: true, main: false },
       // ref [710,320,120]
@@ -120,7 +120,7 @@ export const STAGES = {
     size: 'compact',
     platforms: [
       // ref [110,410,200] ground body
-      { id: 'p0', x: 110, y: -530, w: 200, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 110, y: -530, w: 200, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [650,410,200]
       { id: 'p1', x: 650, y: -424, w: 200, h: 14, oneWay: true, main: false },
       // ref [380,330,200]
@@ -170,11 +170,11 @@ export const STAGES = {
     size: 'xl',
     platforms: [
       // ref [500,900,800,1] ground body
-      { id: 'p0', x: 500, y: -1020, w: 800, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 500, y: -1020, w: 800, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [60,760,280,1] ground body
-      { id: 'p1', x: 60, y: -880, w: 280, h: 120, oneWay: true, main: false },
+      { id: 'p1', x: 60, y: -880, w: 280, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [1460,760,280,1] ground body
-      { id: 'p2', x: 1460, y: -880, w: 280, h: 120, oneWay: true, main: false },
+      { id: 'p2', x: 1460, y: -880, w: 280, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [380,700,180]
       { id: 'p3', x: 380, y: -714, w: 180, h: 14, oneWay: true, main: false },
       // ref [1240,700,180]
@@ -209,6 +209,15 @@ export const STAGES = {
       { x: 1075, y: -760 },
       { x: 1145, y: -760 },
     ],
+    // Yoink! tail spots: resting just above a platform surface, spread from the
+    // centre out. Order matters: 1-tail games use the first, 2-tail games the
+    // first two, 4-tail games all four.
+    yoinkSpawns: [
+      { x: 900, y: -628 }, // p5, centre ledge
+      { x: 900, y: -138 }, // p13, low centre ledge (risky)
+      { x: 200, y: -748 }, // p1, left tower
+      { x: 1600, y: -748 }, // p2, right tower
+    ],
     // ref blast zone [-250,-350,2050,1350] = [left, top, right, bottom] with y down
     blast: { left: -250, right: 2050, top: 350, bottom: -1350 },
     // ref view [0,0,1800,1100]
@@ -232,13 +241,13 @@ export const STAGES = {
     size: 'xl',
     platforms: [
       // ref [1000,780,320,1] ground body
-      { id: 'p0', x: 1000, y: -900, w: 320, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 1000, y: -900, w: 320, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [100,760,300,1] ground body
-      { id: 'p1', x: 100, y: -880, w: 300, h: 120, oneWay: true, main: false },
+      { id: 'p1', x: 100, y: -880, w: 300, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [560,700,260,1] ground body
-      { id: 'p2', x: 560, y: -820, w: 260, h: 120, oneWay: true, main: false },
+      { id: 'p2', x: 560, y: -820, w: 260, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [1500,720,300,1] ground body
-      { id: 'p3', x: 1500, y: -840, w: 300, h: 120, oneWay: true, main: false },
+      { id: 'p3', x: 1500, y: -840, w: 300, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [420,560,140]
       { id: 'p4', x: 420, y: -574, w: 140, h: 14, oneWay: true, main: false },
       // ref [760,500,200]
@@ -294,11 +303,11 @@ export const STAGES = {
     size: 'xl',
     platforms: [
       // ref [450,1000,800,1] ground body
-      { id: 'p0', x: 450, y: -1120, w: 800, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 450, y: -1120, w: 800, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [100,880,260,1] ground body
-      { id: 'p1', x: 100, y: -1000, w: 260, h: 120, oneWay: true, main: false },
+      { id: 'p1', x: 100, y: -1000, w: 260, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [1340,880,260,1] ground body
-      { id: 'p2', x: 1340, y: -1000, w: 260, h: 120, oneWay: true, main: false },
+      { id: 'p2', x: 1340, y: -1000, w: 260, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [390,790,150]
       { id: 'p3', x: 390, y: -804, w: 150, h: 14, oneWay: true, main: false },
       // ref [775,760,150]
@@ -329,7 +338,7 @@ export const STAGES = {
       { id: 'p16', x: 1440, y: -374, w: 160, h: 14, oneWay: true, main: false },
       // ref [700,210,300,1] ground body
       // this body floats over other ledges; one-way like every other platform, as the reference collides it
-      { id: 'p17', x: 700, y: -330, w: 300, h: 120, oneWay: true, main: false },
+      { id: 'p17', x: 700, y: -330, w: 300, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [300,200,140]
       { id: 'p18', x: 300, y: -214, w: 140, h: 14, oneWay: true, main: false },
       // ref [1260,200,140]
@@ -369,11 +378,11 @@ export const STAGES = {
     size: 'xl',
     platforms: [
       // ref [850,800,500,1] ground body
-      { id: 'p0', x: 850, y: -920, w: 500, h: 120, oneWay: true, main: true },
+      { id: 'p0', x: 850, y: -920, w: 500, h: 120, oneWay: true, canDrop: false, main: true },
       // ref [150,860,500,1] ground body
-      { id: 'p1', x: 150, y: -980, w: 500, h: 120, oneWay: true, main: false },
+      { id: 'p1', x: 150, y: -980, w: 500, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [1550,860,500,1] ground body
-      { id: 'p2', x: 1550, y: -980, w: 500, h: 120, oneWay: true, main: false },
+      { id: 'p2', x: 1550, y: -980, w: 500, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [60,680,200]
       { id: 'p3', x: 60, y: -694, w: 200, h: 14, oneWay: true, main: false },
       // ref [1940,680,200]
@@ -388,7 +397,7 @@ export const STAGES = {
       { id: 'p8', x: 250, y: -494, w: 200, h: 14, oneWay: true, main: false },
       // ref [880,440,440,1] ground body
       // this body floats over other ledges; one-way like every other platform, as the reference collides it
-      { id: 'p9', x: 880, y: -560, w: 440, h: 120, oneWay: true, main: false },
+      { id: 'p9', x: 880, y: -560, w: 440, h: 120, oneWay: true, canDrop: false, main: false },
       // ref [1750,480,200]
       { id: 'p10', x: 1750, y: -494, w: 200, h: 14, oneWay: true, main: false },
       // ref [560,330,200]

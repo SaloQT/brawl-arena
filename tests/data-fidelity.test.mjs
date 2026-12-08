@@ -193,8 +193,10 @@ test('item data matches the reference', () => {
   assert.equal(ITEMS.bomb.pickupWhileHolding, false);
 });
 
-test('all seven stages match the reference layout, blast zones, view rects and spawns', () => {
-  assert.deepEqual(Object.keys(STAGES).sort(), Object.keys(REF_STAGES).sort(), 'the seven arenas');
+test('the seven reference stages match the reference layout, blast zones, view rects and spawns', () => {
+  const refIds = Object.keys(REF_STAGES).sort();
+  const stageIds = Object.keys(STAGES).filter((id) => refIds.includes(id)).sort();
+  assert.deepEqual(stageIds, refIds, 'the seven arenas');
   for (const [id, ref] of Object.entries(REF_STAGES)) {
     const stage = STAGES[id];
     assert.equal(stage.size, ref.xl ? 'xl' : 'compact', `${id}: size`);

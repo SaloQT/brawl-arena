@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: brawl-arena-room
+    env: node
+    buildCommand: npm ci
+    startCommand: node server/index.js --host 0.0.0.0 --port \
+    plan: free

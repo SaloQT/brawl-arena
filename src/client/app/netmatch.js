@@ -38,14 +38,19 @@ export function createOnlineMatch({ mods, ctx, settings, net, audio, hud, ui, re
       mods, ctx, settings, render, scene, audio, hud, ui, stageData, slotInfos,
       localSlot: Math.max(0, localSlot),
     });
-    vm.setMeta({ tags: pres.tags, colors: pres.colors, localSlot: Math.max(0, localSlot) });
+    let colors = pres.colors;
+    if (yoink) {
+      colors = slots.map((sl, i) => (i === Math.max(0, localSlot) ? (sl.team === 'red' ? 0xff5a6e : 0x4e8bff) : (sl.team === 'red' ? 0xffa3ad : 0xa3c9ff)));
+      pres.colors = colors;
+    }
+    vm.setMeta({ tags: pres.tags, colors, localSlot: Math.max(0, localSlot) });
     vm.reset();
     over = false;
     sawMatchEnd = false;
     lastSample = null;
     lastView = null;
     pres.onResults = () => {
-      if (ui && lastSample) ui.show('results', pres.results(lastSample, { mode: 'online' }));
+      if (ui && lastSample) ui.show('results', pres.results(lastSample, { mode: yoink ? 'yoink' : 'online' }));
     };
 
     const off = (name, fn) => {

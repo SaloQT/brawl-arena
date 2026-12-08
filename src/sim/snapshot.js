@@ -11,7 +11,7 @@
 import { createHasher } from './hash.js';
 
 export const SLOT_KEYS = [
-  'slot', 'fighterId', 'kind', 'stocks', 'health', 'eliminated', 'spectator',
+  'slot', 'fighterId', 'kind', 'team', 'stocks', 'health', 'eliminated', 'spectator',
   'x', 'y', 'vx', 'vy', 'facing', 'onGround', 'groundId', 'jumpsLeft',
   'action', 'actionTick', 'actionTotal', 'actionStage', 'move', 'aim', 'attackKind',
   'attackId', 'attackHits', 'chargeTicks', 'charge01',
@@ -65,6 +65,12 @@ function copyState(s) {
     phase: s.phase,
     countdown: s.countdown,
     countdownShown: s.countdownShown,
+    final2: s.final2,
+    mode: s.mode,
+    yoinkTimer: s.yoinkTimer,
+    yoinkScores: { red: s.yoinkScores.red, blue: s.yoinkScores.blue },
+
+    final2Shown: s.final2Shown,
     winner: s.winner,
     draw: s.draw,
     nextId: s.nextId,
@@ -73,6 +79,7 @@ function copyState(s) {
     slots,
     projectiles,
     items,
+    yoinkTails: (s.yoinkTails || []).map((t) => ({ id: t.id, x: t.x, y: t.y, holder: t.holder })),
     events,
   };
 }
@@ -99,10 +106,27 @@ export function stateHash(state) {
   h.str(state.phase);
   h.num(state.countdown);
   h.num(state.countdownShown);
+  h.num(state.final2);
+  h.num(state.final2Shown);
   h.value(state.winner);
   h.bool(state.draw);
   h.num(state.nextId);
   h.num(state.itemTimer);
+  // Yoink! state is authoritative too: a tail pickup or a score tick that diverges
+  // between server and client must change the hash.
+  h.str(state.mode || 'classic');
+  h.num(state.yoinkTimer || 0);
+  h.num(state.yoinkScores ? state.yoinkScores.red : 0);
+  h.num(state.yoinkScores ? state.yoinkScores.blue : 0);
+  const tails = state.yoinkTails || [];
+  h.num(tails.length);
+  for (let i = 0; i < tails.length; i++) {
+    const t = tails[i];
+    h.num(t.id);
+    h.num(t.x);
+    h.num(t.y);
+    h.num(t.holder);
+  }
 
   h.num(state.slots.length);
   for (let i = 0; i < state.slots.length; i++) {

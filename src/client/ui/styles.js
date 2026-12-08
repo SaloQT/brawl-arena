@@ -8,7 +8,7 @@ const CSS = `
   --bg:#0b0d1a;--card:#161a30;--card2:#1d2240;--ln:#343a68;--ln2:#4a5290;
   --fg:#f2f3fa;--dim:#a9aed0;--ac:#ff5a4e;--ac2:#ffd43b;--ok:#51d88a;--warn:#ff9f43;--bad:#ff5a6e;
   padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-.bui.is-on{display:flex;align-items:center;justify-content:center;pointer-events:auto}
+.bui.is-on{display:flex;align-items:flex-start;justify-content:center;pointer-events:auto}
 .bui::before{content:"";position:fixed;inset:0;z-index:-1;
   background:radial-gradient(ellipse at 50% 35%,rgba(10,12,30,.62),rgba(6,8,20,.9));
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
@@ -132,7 +132,7 @@ const CSS = `
 .bui-winner{font-size:clamp(20px,3.2vw,34px);font-weight:900;letter-spacing:.08em;text-align:center}
 .bui-swatch{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px;
   border:1px solid rgba(255,255,255,.5)}
-.bui-map{width:100%;height:auto;display:block;background:#0d1024;border-radius:8px;border:1px solid #262b52}
+.bui-map{width:100%;height:auto;max-height:110px;display:block;background:#0d1024;border-radius:8px;border:1px solid #262b52;object-fit:contain}
 .bui-legend{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:.84em;color:var(--dim);align-items:center}
 .bui-scroll{overflow:auto;max-height:50vh}
 .bui-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;

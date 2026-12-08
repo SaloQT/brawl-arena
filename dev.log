@@ -1,0 +1,13 @@
+
+> brawl-arena-online@1.0.0 dev
+> vite
+
+[2m10:59:45 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because lockfile has changed
+
+  [32m[1mVITE[22m v8.4.1[39m  [2mready in [0m[1m251[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m5173[22m/[39m
+[2m[32m  ➜[39m[22m[2m  press [22m[1mh + enter[22m[2m to show help[22m
+[2m11:02:45 pm[22m [36m[1m[vite][22m[39m [32mvite.config.js changed, restarting server...[39m
+[2m11:02:46 pm[22m [36m[1m[vite][22m[39m server restarted.
+[2m11:03:41 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2msrc/client/ui/screens/lobby.js[22m

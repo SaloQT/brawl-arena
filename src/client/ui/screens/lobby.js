@@ -16,6 +16,7 @@ export function createLobby(app) {
   return {
     build(data) {
       const s = app.settings();
+      let mode = s.last.mode || 'offline';
       const lastFighter = fighterById(s.last.fighterId || defaultFighterId());
       const lastStage = stageById(s.last.stageId || defaultStageId());
       const offline = app.offline !== false;
@@ -28,20 +29,36 @@ export function createLobby(app) {
           stocks: s.last.stocks,
           botLevel: s.last.botLevel,
         });
-        app.set({ last: { fighterId: cfg.fighterId, stageId: cfg.stageId } });
+        cfg.rules = cfg.rules || {};
+        cfg.rules.mode = mode === 'yoink' ? 'yoink' : 'classic';
+        if (mode === 'yoink') cfg.stageId = 'citadel';
+        app.set({ last: { fighterId: cfg.fighterId, stageId: cfg.stageId, mode } });
         app.emit('start-match', cfg);
       };
 
       // While a room is open the lobby must not start a local match: the room owns the
       // stage and the match (qa's finding), so the practice column is held back.
       const inRoom = () => readNet(app.api, data).inRoom;
+      const modeBtns = [];
+      const modeRow = el('div', { class: 'bui-row' }, el('span', { class: 'bui-note', text: 'Mode' }));
+      for (const m of ['offline', 'yoink']) {
+        const label = m === 'yoink' ? 'Yoink!' : 'Brawl';
+        const b = button(label, () => {
+          mode = m;
+          for (const other of modeBtns) other.classList.toggle('is-on', other === b);
+          app.set({ last: { mode: m } });
+        }, { size: 's' });
+        b.classList.toggle('is-on', m === mode);
+        modeBtns.push(b);
+        modeRow.appendChild(b);
+      }
       const practiceBtn = button('PLAY PRACTICE · 3 CPU OPPONENTS', () => app.go('fighter-select', { mode: 'offline' }), {
         variant: 'primary', size: 'xl', autofocus: true,
       });
       const quickBtn = button(`QUICK FIGHT · ${lastFighter?.name || 'Blaze'} on ${lastStage?.name || 'Battle Plains'}`, quickFight, {
         size: 'l',
       });
-      const practiceStageBtn = button('Practice stage', () => app.go('stage-select', { mode: 'offline' }));
+      const practiceStageBtn = button('Practice stage', () => app.go('stage-select', { mode }));
       const playNote = el('div', { class: 'bui-note' });
       const syncPlay = () => {
         const held = inRoom();
@@ -169,14 +186,18 @@ function onlinePanel(app, data) {
         codeInput.focus();
         return;
       }
-      netCall(app, 'joinRoom', [code], 'join');
+      const profile = { name: nameInput.value.trim() || s.profile.name, fighterId: s.fighter };
+      netCall(app, 'joinRoom', [code, profile], 'join');
     };
     out.push(el('div', { class: 'bui-row' },
       el('span', { class: 'bui-note', text: 'Name' }),
       nameInput,
     ));
     out.push(el('div', { class: 'bui-row' },
-      button('Create private room', () => netCall(app, 'createRoom', [], 'create'), { variant: 'primary' }),
+      button('Create private room', () => {
+        const profile = { name: nameInput.value.trim() || s.profile.name, fighterId: s.fighter };
+        netCall(app, 'createRoom', [profile], 'create');
+      }, { variant: 'primary' }),
       codeInput,
       button('Join', join),
     ));
@@ -200,6 +221,38 @@ function onlinePanel(app, data) {
       el('span', { class: 'bui-link bui-grow', text: url }),
       button('Copy link', () => copyText(url), { size: 's' }),
     ));
+  }
+  if (net.inRoom && net.code) {
+    const ipRow = el('div', { class: 'bui-row' }, el('span', { class: 'bui-note', text: 'LAN IP: loading...' }));
+    out.push(ipRow);
+    fetch('/ip').then((r) => r.json()).then((d) => {
+      if (d && d.lan) {
+        const url = `http://${d.lan}:5173?room=${net.code}`;
+        ipRow.replaceChildren(
+          el('span', { class: 'bui-link bui-grow', text: url }),
+          button('Copy link', () => copyText(url), { size: 's' }),
+        );
+      } else {
+        ipRow.textContent = 'LAN IP: unavailable';
+      }
+    }).catch(() => { ipRow.textContent = 'LAN IP: unavailable'; });
+    const tunnelNote = el('div', { class: 'bui-note', text: 'External: starting tunnel...' });
+    out.push(tunnelNote);
+    const pollTunnel = () => {
+      fetch('/tunnel').then((r) => r.json()).then((d) => {
+        if (d && d.url) {
+          tunnelNote.textContent = '';
+          const row = el('div', { class: 'bui-row' },
+            el('span', { class: 'bui-link bui-grow', text: d.url + '?room=' + net.code }),
+            button('Copy link', () => copyText(d.url + '?room=' + net.code), { size: 's' }),
+          );
+          tunnelNote.appendChild(row);
+        } else {
+          setTimeout(pollTunnel, 1000);
+        }
+      }).catch(() => { tunnelNote.textContent = 'External: run "cloudflared tunnel --url http://localhost:8787" manually'; });
+    };
+    pollTunnel();
   }
 
   const rows = net.players.map((p) => el('tr', { class: p.isLocal ? 'is-local' : '' },
